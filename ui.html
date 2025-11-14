@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Virtual BACnet AC Dashboard</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      margin: 20px;
+    }
+    h1 {
+      margin-bottom: 0.5rem;
+    }
+    .card {
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      padding: 16px;
+      max-width: 500px;
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      margin: 6px 0;
+    }
+    label {
+      font-weight: 600;
+    }
+    input[type="number"] {
+      width: 80px;
+    }
+    button {
+      padding: 6px 12px;
+      margin-left: 8px;
+      cursor: pointer;
+    }
+    .value {
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <h1>Virtual BACnet AC</h1>
+  <div class="card">
+    <div class="row">
+      <label>Room Temp (°C):</label>
+      <span id="room-temp" class="value">--</span>
+    </div>
+    <div class="row">
+      <label>Setpoint (Temp Adjust, °C):</label>
+      <span>
+        <input type="number" id="setpoint-input" step="0.5" />
+        <button onclick="updateSetpoint()">Set</button>
+      </span>
+    </div>
+    <div class="row">
+      <label>Mode:</label>
+      <span>
+        <select id="mode-select" onchange="updateMode()">
+          <option value="1">OFF</option>
+          <option value="2">COOL</option>
+          <option value="3">HEAT</option>
+          <option value="4">FAN</option>
+        </select>
+      </span>
+    </div>
+    <div class="row">
+      <label>Start/Stop:</label>
+      <span>
+        <button onclick="setStartStop(1)">Start</button>
+        <button onclick="setStartStop(0)">Stop</button>
+      </span>
+    </div>
+    <div class="row">
+      <label>Compressor Status:</label>
+      <span id="compressor-status" class="value">--</span>
+    </div>
+    <div class="row">
+      <label>Elec Total Power (kWh):</label>
+      <span id="elec-power" class="value">--</span>
+    </div>
+    <div class="row">
+      <small id="status-text"></small>
+    </div>
+  </div>
+
+  <script>
+    async function apiGet(path) {
+      const res = await fetch(path);
+      if (!res.ok) {
+        throw new Error(await res.text());
+      }
+      return res.json();
+    }
+
+    async function apiPost(path, body) {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        throw new Error(await res.text());
+      }
+      return res.json();
+    }
+
+    async function refreshData() {
+      try {
+        const room = await apiGet("/api/points/Room Temp");
+        const setp = await apiGet("/api/points/Temp Adjust");
+        const comp = await apiGet("/api/points/Compressor Status");
+        const elec = await apiGet("/api/points/Elec Total Power");
+        const mode = await apiGet("/api/points/Air Con Mode Status");
+
+        document.getElementById("room-temp").textContent =
+          Number(room.value).toFixed(2);
+
+        const setInput = document.getElementById("setpoint-input");
+        if (!setInput.value) {
+          setInput.value = Number(setp.value).toFixed(1);
+        }
+
+        document.getElementById("compressor-status").textContent =
+          comp.value ? "ON" : "OFF";
+
+        document.getElementById("elec-power").textContent =
+          Number(elec.value).toFixed(3);
+
+        document.getElementById("mode-select").value = mode.value;
+
+        document.getElementById("status-text").textContent = "";
+      } catch (e) {
+        document.getElementById("status-text").textContent =
+          "Error talking to backend: " + e;
+      }
+    }
+
+    async function updateSetpoint() {
+      const v = parseFloat(document.getElementById("setpoint-input").value);
+      if (isNaN(v)) return;
+      await apiPost("/api/points/Temp Adjust", { value: v });
+      document.getElementById("status-text").textContent =
+        "Setpoint updated to " + v + "°C";
+    }
+
+    async function updateMode() {
+      const v = parseInt(document.getElementById("mode-select").value, 10);
+      await apiPost("/api/points/Air Con Mode Status", { value: v });
+      document.getElementById("status-text").textContent =
+        "Mode updated";
+    }
+
+    async function setStartStop(val) {
+      await apiPost("/api/points/Start Stop Status", { value: val });
+      document.getElementById("status-text").textContent =
+        val ? "AC Started" : "AC Stopped";
+    }
+
+    // Poll backend every 1s for now
+    refreshData();
+    setInterval(refreshData, 1000);
+  </script>
+</body>
+</html>
